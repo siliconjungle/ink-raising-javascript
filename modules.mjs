@@ -2,8 +2,8 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {digest,validateUnit,WebDiagnostic} from '@ink/web-ir';
-import {emitModuleFragment,renderSemanticProgram,normalizeIntrinsicsProfile} from './semantic.mjs';
-import {modulesPath} from '@ink/web-runtime';
+import {emitModuleFragment,renderSemanticProgram,normalizeIntrinsicsProfile,normalizeLibraryOptions} from './semantic.mjs';
+import {modulesPath,runtimeFile} from '@ink/web-runtime';
 const sha=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
 const implementation=sha(fileURLToPath(import.meta.url));
 const recordImplementation=sha(fileURLToPath(new URL('./module-record.mjs',import.meta.url)));
@@ -17,8 +17,9 @@ const pcOperands=new Set([11,12,13,14,23]);
 /** Raise a captured JS module graph without evaluating source or build scripts.
  * Library definitions compile normally. Static resolution never copies values.
  */
-export function emitProjectInk(project,{entries,maxSteps=1_000_000,intrinsicsProfile}={}) {
+export function emitProjectInk(project,{entries,maxSteps=1_000_000,intrinsicsProfile,libraryCalls,libraryGlobals}={}) {
   const profile=normalizeIntrinsicsProfile(intrinsicsProfile);
+  const libraries=normalizeLibraryOptions({libraryCalls,libraryGlobals});
   if(!Number.isSafeInteger(maxSteps)||maxSteps<1||maxSteps>10_000_000)throw new WebDiagnostic('module-budget','Invalid module linking step allowance');
   if(project?.format!=='ink-web-project-v1')throw new WebDiagnostic('module-project','Expected a captured project');
   const {identity,...payload}=project;
@@ -37,7 +38,7 @@ export function emitProjectInk(project,{entries,maxSteps=1_000_000,intrinsicsPro
     const input=inputs.get(id);if(!input)fail('module-resolution','Missing captured module',id);
     if(/\.(?:cts|cjs)$/i.test(id))fail('module-host','CommonJS/CTS module execution remains open',id);
     if(input.unit.dialect!=='javascript')fail('module-dialect','Executable '+input.unit.dialect+' project modules require their corresponding transformation/host',id);
-    const result=emitModuleFragment(input.unit,{intrinsicsProfile:profile}),edges=new Map();
+    const result=emitModuleFragment(input.unit,{intrinsicsProfile:profile,libraryCalls:libraries.enabled,libraryGlobals:libraries.globals}),edges=new Map();
     for(const edge of input.imports) {
       if(edges.has(edge.specifier)&&edges.get(edge.specifier)!==edge.filename)fail('module-resolution','Conflicting request resolution: '+edge.specifier,id);
       edges.set(edge.specifier,edge.filename);
@@ -113,7 +114,7 @@ export function emitProjectInk(project,{entries,maxSteps=1_000_000,intrinsicsPro
     const value=available.find(e=>e.source===source);if(!value)fail('module-export','Entry is not an unambiguous export: '+source,project.entry);return value;
   });
   const ids=[...seen],indices=new Map(ids.map((id,index)=>[id,index]));
-  const names=['undefined','NaN','Infinity','Object','Reflect','Symbol','Map','Set','WeakMap','WeakSet'],intern=new Map(names.map((name,index)=>[name,index]));
+  const names=['undefined','NaN','Infinity','Object','Reflect','Symbol','Map','Set','WeakMap','WeakSet',...libraries.globals],intern=new Map(names.map((name,index)=>[name,index]));
   const key=name=>{if(!intern.has(name)){intern.set(name,names.length);names.push(name);}return intern.get(name);};
   const code=[],functions=[],modules=[];
   for(const id of ids) {
@@ -139,6 +140,7 @@ export function emitProjectInk(project,{entries,maxSteps=1_000_000,intrinsicsPro
   const exports=selected.map((item,index)=>({source:item.source,key:index,environment:environment(item.module),binding_key:key(item.local),ink:'web_invoke',parameters:'List<Value>',result:'resumable project State'}));
   const evaluationOrder=order.map(id=>indices.get(id)),program={version:15,names,code,functions};
   const frontend={name:'@ink/raising-javascript-project',implementation_sha256:implementation,module_record_sha256:recordImplementation,intrinsics_profile:profile,link_budget:{max_steps:maxSteps,max_resolution_depth:256},modules:ids.map(id=>({id,input_identity:inputs.get(id).unit.identity,frontend:fragments.get(id).frontend}))};
+  if(libraries.enabled){frontend.library_protocol=1;frontend.library_project_protocol=1;frontend.library_globals=libraries.globals.map(name=>({name,key:key(name)}));}
   const pair=(low,high)=>{
     if(![low,high].every(n=>Number.isInteger(n)&&n>=0&&n<=4294967295))fail('module-budget','Linked metadata exceeds the U32 field domain; no index was narrowed');
     return (BigInt(low)|(BigInt(high)<<32n)).toString();
@@ -156,8 +158,18 @@ export function emitProjectInk(project,{entries,maxSteps=1_000_000,intrinsicsPro
     });
     return `p.Namespace{environment:${item.environment},key:${item.key},exports:p.namespace_select(namespace_entries,[${indices}])}`;
   }).join(',')+']';
-  const wrapperSource=`fn web_project()->p.Project{let namespace_entries=${compact('namespace_export',sharedExports,e=>[pair(e.name,e.target_environment),pair(e.target_key,0)])};return p.Project{program:web_program(),modules:${compact('module',modules,e=>pair(e.instantiate,e.evaluate))},imports:${compact('import',imports,e=>[pair(e.environment,e.key),pair(e.target_environment,e.target_key)])},namespaces:${namespaceLiteral},exports:${compact('export',exports,e=>pair(e.environment,e.binding_key))},order:[${evaluationOrder}]};}\n`+
-    `fn web_start()->p.State{return p.${profile==='web-strict'?'start_web_strict':'start'}(web_project());}\nfn web_advance(state:p.State,budget:u32)->p.State{return p.advance(web_project(),state,budget);}\n`+
+  const projectSource=`fn web_project()->p.Project{let namespace_entries=${compact('namespace_export',sharedExports,e=>[pair(e.name,e.target_environment),pair(e.target_key,0)])};return p.Project{program:web_program(),modules:${compact('module',modules,e=>pair(e.instantiate,e.evaluate))},imports:${compact('import',imports,e=>[pair(e.environment,e.key),pair(e.target_environment,e.target_key)])},namespaces:${namespaceLiteral},exports:${compact('export',exports,e=>pair(e.environment,e.binding_key))},order:[${evaluationOrder}]};}\n`;
+  const normalWrappers=`fn web_start()->p.State{return p.${profile==='web-strict'?'start_web_strict':'start'}(web_project());}\nfn web_advance(state:p.State,budget:u32)->p.State{return p.advance(web_project(),state,budget);}\n`+
     'fn web_invoke(state:p.State,key:u32,arguments:List<v.Value>)->p.State{return p.invoke(web_project(),state,key,arguments);}\nfn web_read_export(state:p.State,key:u32)->p.State{return p.read_export(web_project(),state,key);}\nfn web_observe(state:p.State)->m.Observation{return p.observe(state);}\n';
-  return {...renderSemanticProgram({program,identity:digest({project:identity,entries:exports.map(e=>e.source),frontend}),exports,frontend,scope:'Synchronous JS module graph with live immutable imports, cached namespace objects/re-exports and instantiate-before-evaluate cycles. Full descriptor APIs, async/TLA, dynamic imports, synthetic/CJS hosts, full standard libraries and source correspondence remain open.',extraImports:[`import ${JSON.stringify(library)} as p;`],wrapperSource}),linkage:{modules:ids.map((id,index)=>({id,...modules[index]})),imports,exports,namespaces,evaluation_order:evaluationOrder}};
+  const libraryWrappers=libraries.enabled?`fn web_start()->project_library.State{return project_library.start(web_project(),${profile==='web-strict'},[${frontend.library_globals.map(item=>item.key)}]);}\n`+
+    'fn web_register(state:project_library.State,key:u32,name:List<u32>,arity:u32)->Result<project_library.Allocated,completion.Failure>{return project_library.register(state,key,name,arity); }\n'+
+    'fn web_expose(state:project_library.State,key:u32,value:v.Value)->Result<project_library.State,completion.Failure>{return project_library.expose(state,key,value); }\n'+
+    'fn web_advance(state:project_library.State,budget:u32)->project_library.State{return project_library.advance(web_project(),state,budget); }\n'+
+    'fn web_invoke(state:project_library.State,key:u32,arguments:List<v.Value>)->project_library.State{return project_library.invoke(web_project(),state,key,arguments); }\n'+
+    'fn web_read_export(state:project_library.State,key:u32)->project_library.State{return project_library.read_export(web_project(),state,key); }\n'+
+    'fn web_reply(state:project_library.State,ticket:Int,value:v.Value,throwing:Bool)->Result<project_library.State,completion.Failure>{return project_library.reply(state,ticket,value,throwing); }\n'+
+    'fn web_callback(state:project_library.State,ticket:Int,callee:v.Value,receiver:v.Value,arguments:List<v.Value>)->Result<project_library.State,completion.Failure>{return project_library.callback(web_project(),state,ticket,callee,receiver,arguments); }\n'+
+    'fn web_observe(state:project_library.State)->library.Observation{return project_library.observe(state); }\n':null;
+  const wrapperSource=projectSource+(libraryWrappers??normalWrappers);
+  return {...renderSemanticProgram({program,identity:digest({project:identity,entries:exports.map(e=>e.source),frontend}),exports,frontend,scope:'Synchronous JS module graph with live immutable imports, cached namespace objects/re-exports and instantiate-before-evaluate cycles. Full descriptor APIs, async/TLA, dynamic imports, synthetic/CJS hosts, full standard libraries and source correspondence remain open.',extraImports:[`import ${JSON.stringify(library)} as p;`,...(libraries.enabled?[`import ${JSON.stringify(runtimeFile('library-modules.ink'))} as project_library;`]:[])],wrapperSource}),linkage:{modules:ids.map((id,index)=>({id,...modules[index]})),imports,exports,namespaces,evaluation_order:evaluationOrder}};
 }

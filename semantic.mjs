@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {moduleRecord,bindingNames,parameterExpressions} from './module-record.mjs';
 import {emitOptionalChain} from './optional-chain.mjs';
-import {machinePath,valuePath} from '@ink/web-runtime';
+import {machinePath,valuePath,runtimeFile} from '@ink/web-runtime';
 const dependencies=Object.freeze(Object.fromEntries(['module-record.mjs','optional-chain.mjs'].map(file=>['packages/raising-javascript/'+file,createHash('sha256').update(readFileSync(new URL(file,import.meta.url))).digest('hex')])));
 const implementation = createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
 
@@ -81,9 +81,22 @@ export function normalizeIntrinsicsProfile(profile='ecma-initial') {
   if(!['ecma-initial','web-strict'].includes(profile))throw new WebDiagnostic('ink-intrinsics-profile','Expected ecma-initial or web-strict intrinsic profile');
   return profile;
 }
-function compile(unit, {entries, sourceType = 'module',intrinsicsProfile}, moduleMode) {
+export function normalizeLibraryOptions({libraryCalls=false,libraryGlobals=[]}={}) {
+  if(typeof libraryCalls!=='boolean'||!Array.isArray(libraryGlobals))throw new WebDiagnostic('ink-library-configuration','Expected libraryCalls boolean and libraryGlobals identifier list');
+  const existing=new Set(['undefined','NaN','Infinity','Object','Reflect','Symbol','Map','Set','WeakMap','WeakSet']);
+  const seen=new Set();
+  for(const name of libraryGlobals){
+    let declaration;
+    try{if(typeof name!=='string')throw Error();declaration=parse('let '+name+';',{ecmaVersion:2026,sourceType:'module'}).body;}catch{throw new WebDiagnostic('ink-library-global','Library globals must be strict-module identifiers');}
+    if(declaration.length!==1||declaration[0].type!=='VariableDeclaration'||declaration[0].declarations.length!==1||declaration[0].declarations[0].id.type!=='Identifier'||declaration[0].declarations[0].id.name!==name||existing.has(name)||seen.has(name))throw new WebDiagnostic('ink-library-global','Duplicate, reserved or invalid library global: '+name);
+    seen.add(name);
+  }
+  return {enabled:libraryCalls||libraryGlobals.length>0,globals:[...libraryGlobals]};
+}
+function compile(unit, {entries, sourceType = 'module',intrinsicsProfile,libraryCalls,libraryGlobals}, moduleMode) {
   validateUnit(unit, new Set(['javascript']));
   const profile=normalizeIntrinsicsProfile(intrinsicsProfile);
+  const libraries=normalizeLibraryOptions({libraryCalls,libraryGlobals});
   if (sourceType !== 'module') throw new WebDiagnostic('ink-semantic-unsupported', 'Script/global-object and sloppy-mode semantics remain open; this path admits strict ECMAScript modules');
   let tree;
   try { tree = parse(unit.source, {ecmaVersion:2026, sourceType:'module'}); }
@@ -92,13 +105,14 @@ function compile(unit, {entries, sourceType = 'module',intrinsicsProfile}, modul
   const fail = (node,message) => {throw new WebDiagnostic('ink-semantic-unsupported', message, {filename:unit.filename,start:node?.start ?? 0,length:node ? node.end-node.start : 0});};
   const code = [], functions = [], queue = [], names = ['undefined','NaN','Infinity','Object','Reflect','Symbol','Map','Set','WeakMap','WeakSet'], publicNames = [];
   const key = name => {let id=names.indexOf(name);if(id<0){id=names.length;names.push(name);}return id;};
+  libraries.globals.forEach(key);
   const emit = (op,a=0,b=0,value=U) => {const id=code.length;code.push({op,a,b,value});return id;};
   const mark = () => code.length, patch = (at,to=mark()) => {code[at].a=to;};
   const identifier = node => {if(node?.type!=='Identifier')fail(node,'Destructuring and property references remain open');return node.name;};
   function nameRead(node) {
     const name=identifier(node);
     if(moduleMode&&['require','module','exports','__filename','__dirname'].includes(name)&&!bound(node,name))fail(node,'CommonJS/Node module host binding remains open: '+name);
-    if(pendingGlobals.has(name)&&!bound(node,name))fail(node,'Intrinsic or platform behavior remains open: '+name);
+    if(pendingGlobals.has(name)&&!bound(node,name)&&!libraries.globals.includes(name))fail(node,'Intrinsic or platform behavior remains open: '+name);
     return key(name);
   }
   const unwrap = node => node.type==='ExportNamedDeclaration' ? node.declaration : node;
@@ -669,6 +683,7 @@ function compile(unit, {entries, sourceType = 'module',intrinsicsProfile}, modul
   });
   const program={version:15,names,code,functions};
   const frontend={name:'@ink/raising-javascript',implementation_sha256:implementation,dependencies:{...dependencies},intrinsics_profile:profile,parser:{name:'acorn',version:acornVersion,ecmaVersion:2026,sourceType:'module'}};
+  if(libraries.enabled){frontend.library_protocol=1;frontend.library_globals=libraries.globals.map(name=>({name,key:key(name)}));}
   const description='Strict synchronous module subset in an isolated partial ECMAScript realm: bindings, closures, calls, initial strict unmapped arguments objects, default/rest parameters, object/array binding and assignment patterns with synchronous iterator closing, object spread/rest, initial Symbol identities/registry/prototype behavior, generic array/argument spread with initial array/string iterators, synchronous for-of with abrupt iterator closing, private for-in enumeration, mutation, loops, labelled block/iteration control, switch, catch, shared synchronous finally blocks, object literals, properties, accessors, receivers, ordinary primitive conversion, abstract/strict equality and relational operators, optional property/call/delete chains with grouped references, untagged template literals, sparse arrays with initial methods, ordinary/derived class construction, super references, public fields, static blocks and new.target. Running budget exhaustion is suspension. Async iterator loops, sloppy/mapped arguments, full array algorithms, private names, complete intrinsics, async, platform libraries and source correspondence remain open.';
   if(moduleMode)return {program,frontend,module:{...module,statements:undefined},instantiateEnd,evaluationEnd};
   return renderSemanticProgram({program,identity:unit.identity,exports,frontend,scope:description});
@@ -741,9 +756,18 @@ export function renderSemanticProgram({program,identity,exports,frontend,scope,e
   }
   const namesSource=table('names',names,'List<u32>',n=>nameExpression(units(n)));
   const functionsSource=table('functions',functions,'m.Function',null,functionTable);
-  const source=`module Ink.Web.RaisedMachine_${unit.identity};\nimport ${JSON.stringify(runtime)} as m;\nimport ${JSON.stringify(values)} as v;\n${extraImports.length?extraImports.join('\n')+'\n':''}${imports.join('\n')}\n`+
+  const libraryImports=frontend.library_protocol===1?`import ${JSON.stringify(runtimeFile('library-machine.ink'))} as library;\nimport ${JSON.stringify(runtimeFile('completion.ink'))} as completion;\n`:'';
+  const librarySource=frontend.library_protocol===1?`fn web_start()->library.State{return library.start(web_program(),${frontend.intrinsics_profile==='web-strict'},[${frontend.library_globals.map(item=>item.key)}]);}\n`+
+    'fn web_register(state:library.State,key:u32,name:List<u32>,arity:u32)->Result<library.Allocated,completion.Failure>{return library.register(state,key,name,arity);}\n'+
+    'fn web_expose(state:library.State,key:u32,value:v.Value)->Result<library.State,completion.Failure>{return library.expose(state,key,value);}\n'+
+    'fn web_advance(state:library.State,budget:u32)->library.State{return library.advance(web_program(),state,budget);}\n'+
+    'fn web_invoke(state:library.State,key:u32,arguments:List<v.Value>)->library.State{return library.invoke(web_program(),state,key,arguments);}\n'+
+    'fn web_reply(state:library.State,ticket:Int,value:v.Value,throwing:Bool)->Result<library.State,completion.Failure>{return library.reply(state,ticket,value,throwing);}\n'+
+    'fn web_callback(state:library.State,ticket:Int,callee:v.Value,receiver:v.Value,arguments:List<v.Value>)->Result<library.State,completion.Failure>{return library.callback(web_program(),state,ticket,callee,receiver,arguments);}\n'+
+    'fn web_observe(state:library.State)->library.Observation{return library.observe(state);}\n':null;
+  const source=`module Ink.Web.RaisedMachine_${unit.identity};\nimport ${JSON.stringify(runtime)} as m;\nimport ${JSON.stringify(values)} as v;\n${libraryImports}${extraImports.length?extraImports.join('\n')+'\n':''}${imports.join('\n')}\n`+
     `fn web_program()->m.Program { return m.Program{version:${program.version},names:${namesSource},\ncode:${codeSource},\nfunctions:${functionsSource}}; }\n`+
-    (wrapperSource??(`fn web_start()->m.State {return m.${start}(web_program());}\nfn web_advance(state:m.State,budget:u32)->m.State {return m.advance(web_program(),state,budget);}\n`+
+    (wrapperSource??librarySource??(`fn web_start()->m.State {return m.${start}(web_program());}\nfn web_advance(state:m.State,budget:u32)->m.State {return m.advance(web_program(),state,budget);}\n`+
     `fn web_invoke(state:m.State,key:u32,arguments:List<v.Value>)->m.State {return m.invoke(web_program(),state,key,arguments);}\nfn web_observe(state:m.State)->m.Observation {return m.observe(state);}\n`));
   return {source,files,exports,program,frontend,scope};
 }

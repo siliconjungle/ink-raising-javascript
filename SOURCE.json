@@ -1,19 +1,19 @@
 {
   "format": "ink-web-public-source-export-v2",
-  "source_revision": "e13940c569c299ef5d7a0199da04f28a97164914",
+  "source_revision": "a9893a5737620bcd527874e251df56b322095f02",
   "source_package": "@ink/raising-javascript",
   "source_files": {
     "packages/raising-javascript/index.mjs": "6fe58d415fd259bb958d49282bcf441e53d874a511feb4f0c593d551cea46650",
     "packages/raising-javascript/module-record.mjs": "87d5fb025864c1246d5e992f5dac3f58d5f7e65ea9014ea1743e2d699d810099",
-    "packages/raising-javascript/modules.mjs": "955611fbf56cabf732cc81613a1da69907b84b5aa3eadd40774329cfb442d587",
+    "packages/raising-javascript/modules.mjs": "ef04393b88254619212978f7e0f8ad91e1f421cdc89828a9eec8d96cbd49f818",
     "packages/raising-javascript/optional-chain.mjs": "e2e18d50a010efeed0df9c53e578baf0bfa0a5a5b7afd58c6c75ae369f263bc2",
-    "packages/raising-javascript/semantic.mjs": "d55fe81a76fc3f4b44e1227674508fef04d6d93a8c6cc55d95940b4f056b5453"
+    "packages/raising-javascript/semantic.mjs": "b79dd6444abd12afa559fa8b7a5baa02ad7c8032c6246a734ae77f88f96af7e6"
   },
   "internal_dependencies": {
     "@ink/web-ir": "2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "96b40f016100b7be549ae294997e8602c2fbfca2",
-    "@ink/web-runtime": "746e276feaf71e9cf2af36393eb7d4a540371223"
+    "@ink/web-runtime": "47cdcfcc9749cafe1a08fd48677e4f0d139f7219"
   },
-  "previous_public_commit": "d114dda7b7ecd05bd465f93ed0a77bcf88da846e",
+  "previous_public_commit": "f303eea5aa064b2285cf0377b9af83a94cac02fd",
   "scope": "Exact authored implementation/runtime source with derived repository/dependency/documentation metadata. Preserves public Git ancestry. Publication is not a source-equivalence or full language/browser/target/performance claim."
 }
