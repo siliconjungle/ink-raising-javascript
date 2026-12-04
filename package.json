@@ -8,7 +8,7 @@
     "@ink/web-ir": "git+https://github.com/siliconjungle/ink-web-ir.git#2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "git+https://github.com/siliconjungle/ink-web-syntax.git#96b40f016100b7be549ae294997e8602c2fbfca2",
     "acorn": "8.15.0",
-    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#1fab01c2dd3e18b56c1946e83c8816b9a6869137"
+    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#8bb1ece2bea15248b47174107b5ae7f9575ccb07"
   },
   "repository": {
     "type": "git",
