@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "keep": [
+    {
+      "path": ".",
+      "reason": "Authored public library source and required license/dependency/reproduction metadata; preserve Git history"
+    }
+  ],
+  "safe_to_remove": []
+}

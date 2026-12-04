@@ -1,0 +1,19 @@
+{
+  "format": "ink-web-public-source-export-v1",
+  "source_revision": "3ed6ddaa4ac1399c19fecc17b06f679b8a5d60ff",
+  "source_package": "@ink/raising-javascript",
+  "source_files": {
+    "packages/raising-javascript/index.mjs": "6fe58d415fd259bb958d49282bcf441e53d874a511feb4f0c593d551cea46650",
+    "packages/raising-javascript/module-record.mjs": "87d5fb025864c1246d5e992f5dac3f58d5f7e65ea9014ea1743e2d699d810099",
+    "packages/raising-javascript/modules.mjs": "955611fbf56cabf732cc81613a1da69907b84b5aa3eadd40774329cfb442d587",
+    "packages/raising-javascript/optional-chain.mjs": "e2e18d50a010efeed0df9c53e578baf0bfa0a5a5b7afd58c6c75ae369f263bc2",
+    "packages/raising-javascript/semantic.mjs": "d55fe81a76fc3f4b44e1227674508fef04d6d93a8c6cc55d95940b4f056b5453",
+    "packages/raising-javascript/storage-retention.json": "25ba0ff6890428a0b7a6089c900ef9c51ca859ffc03f5413ee3e0af7938684cc"
+  },
+  "internal_dependencies": {
+    "@ink/web-ir": "2e58c36d0a9b7577856936a314f567d83c502b8d",
+    "@ink/web-syntax": "96b40f016100b7be549ae294997e8602c2fbfca2",
+    "@ink/web-runtime": "1fab01c2dd3e18b56c1946e83c8816b9a6869137"
+  },
+  "scope": "Declared authored package/runtime source export. Repository packaging and dependency pins are derived metadata; no frontend/source/target equivalence proof is inferred."
+}

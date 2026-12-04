@@ -1,0 +1,27 @@
+{
+  "name": "@ink/raising-javascript",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": "./index.mjs",
+  "dependencies": {
+    "@ink/web-ir": "git+https://github.com/siliconjungle/ink-web-ir.git#2e58c36d0a9b7577856936a314f567d83c502b8d",
+    "@ink/web-syntax": "git+https://github.com/siliconjungle/ink-web-syntax.git#96b40f016100b7be549ae294997e8602c2fbfca2",
+    "acorn": "8.15.0",
+    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#1fab01c2dd3e18b56c1946e83c8816b9a6869137"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/siliconjungle/ink-raising-javascript.git"
+  },
+  "homepage": "https://github.com/siliconjungle/ink-raising-javascript#readme",
+  "bugs": {
+    "url": "https://github.com/siliconjungle/ink-raising-javascript/issues"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
